@@ -1,0 +1,37 @@
+{
+  "name": "claude-max-proxy",
+  "version": "1.0.0",
+  "description": "Use your Claude MAX subscription as an OpenAI-compatible API — no API key required",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "keywords": [
+    "claude",
+    "anthropic",
+    "openai",
+    "proxy",
+    "api",
+    "claude-max",
+    "llm"
+  ],
+  "author": "fulingwei",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fulingwei1/claude-max-proxy.git"
+  },
+  "homepage": "https://github.com/fulingwei1/claude-max-proxy#readme",
+  "bugs": {
+    "url": "https://github.com/fulingwei1/claude-max-proxy/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-code": "^2.1.81",
+    "express": "^5.2.1"
+  }
+}

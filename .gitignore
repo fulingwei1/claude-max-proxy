@@ -1,0 +1,6 @@
+node_modules/
+*.pid
+.pid
+*.log
+proxy.log
+.DS_Store
