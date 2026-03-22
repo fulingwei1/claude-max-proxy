@@ -1,258 +1,360 @@
 # claude-max-proxy
 
-> Use your Claude MAX subscription as an OpenAI-compatible API — no API key required.
->
-> 将 Claude MAX 订阅包装为 OpenAI 兼容 API，无需 API Key，零额外费用。
+**English** | [中文](#中文)
 
 ---
 
-## Architecture / 架构
+## English
+
+A lightweight proxy server that wraps the **Claude CLI** and exposes an **OpenAI-compatible REST API**. If you have a **Claude MAX subscription**, you can use Claude models through any OpenAI-compatible client — without needing an Anthropic API key.
+
+### How It Works
 
 ```
-Your Tool (Cursor / Zed / Python / curl)
+Your App / Tool
+(OpenAI SDK / curl / OpenClaw / etc.)
         │
-        │  POST /v1/chat/completions  (OpenAI format)
+        │  POST /v1/chat/completions
         ▼
-┌─────────────────────────────┐
-│     claude-max-proxy        │
-│         :9099               │
-│                             │
-│  Express  ──►  claude CLI   │
-│              (--output-format│
-│               stream-json)  │
-└─────────────────────────────┘
-        │
-        │  subprocess spawn
-        ▼
-  Claude MAX subscription
-  (claude.ai account, logged in via `claude` CLI)
+┌─────────────────────────┐
+│   claude-max-proxy      │  ← This project (Node.js, port 9099)
+│  OpenAI-compatible API  │
+└──────────┬──────────────┘
+           │  spawn subprocess
+           ▼
+    claude CLI (local binary)
+           │
+           │  uses your logged-in session
+           ▼
+   Anthropic servers (Claude MAX)
 ```
 
-No Anthropic API key is needed. The proxy spawns the `claude` CLI binary that is already authenticated with your MAX subscription.
+The proxy translates OpenAI `chat/completions` requests into `claude -p` CLI calls, then converts the output back into OpenAI-format responses — both streaming (SSE) and non-streaming.
 
-无需 Anthropic API Key。代理直接启动已登录 Claude MAX 账号的 `claude` CLI 二进制文件完成推理。
-
----
-
-## Prerequisites / 前提条件
+### Prerequisites
 
 | Requirement | Details |
 |---|---|
-| **Claude MAX subscription** | An active Claude MAX plan (claude.ai) |
-| **`claude` CLI installed & logged in** | Run `claude` once to authenticate |
-| **Node.js ≥ 18** | `node --version` to verify |
+| **Claude MAX subscription** | Active subscription at [claude.ai](https://claude.ai) |
+| **Claude CLI installed & logged in** | `~/.local/bin/claude` must exist and be authenticated |
+| **Node.js ≥ 18** | `node --version` |
 
+To install and log in to the Claude CLI:
 ```bash
-# Verify claude CLI is ready
-claude --version
-# Should print something like: claude 2.x.x
+npm install -g @anthropic-ai/claude-code
+claude login
 ```
 
----
-
-## Installation / 安装
+### Installation
 
 ```bash
+# 1. Clone the repository
 git clone https://github.com/fulingwei1/claude-max-proxy.git
 cd claude-max-proxy
+
+# 2. Install dependencies
 npm install
+
+# 3. Start the proxy
+./start.sh
+# or: node server.js
 ```
 
----
+The server listens on `http://127.0.0.1:9099`.
 
-## Start & Stop / 启停管理
+### Start / Stop
 
 ```bash
-# Start (background, logs written to proxy.log)
+# Start (runs in background, logs to proxy.log)
 ./start.sh
 
 # Stop
 ./stop.sh
 
-# Or run in foreground (logs to stdout)
-npm start
+# View live logs
+tail -f proxy.log
+
+# Run in foreground (development)
+npm run dev
 ```
 
-The proxy listens on `http://127.0.0.1:9099` by default.
+### API Endpoints
 
-代理默认监听 `http://127.0.0.1:9099`，仅绑定本地回环地址，不对外暴露。
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/health` | Health check |
+| `GET` | `/v1/models` | List available models |
+| `POST` | `/v1/chat/completions` | Chat completion (streaming & non-streaming) |
 
----
+#### Available Models
 
-## Configuration / 配置接入
+| Model ID | Alias |
+|----------|-------|
+| `claude-opus-4-6` | `claude-opus` |
+| `claude-sonnet-4-6` | `claude-sonnet` |
+| `claude-haiku-4-5` | — |
 
-Point any OpenAI-compatible client at the proxy:
+### Usage Examples
 
-| Setting | Value |
-|---|---|
-| **Base URL** | `http://127.0.0.1:9099/v1` |
-| **API Key** | Any non-empty string (e.g. `dummy`) |
-| **Model** | See model list below |
-
-### Cursor
-
-```
-Settings → Models → OpenAI API Key: dummy
-                 → Base URL: http://127.0.0.1:9099/v1
-```
-
-### Zed
-
-In `~/.config/zed/settings.json`:
-
-```json
-{
-  "language_models": {
-    "openai": {
-      "api_url": "http://127.0.0.1:9099/v1",
-      "available_models": [
-        { "name": "claude-sonnet-4-6", "max_tokens": 8096 },
-        { "name": "claude-opus-4-6",   "max_tokens": 8096 }
-      ]
-    }
-  }
-}
-```
-
----
-
-## API Reference / API 文档
-
-### `GET /health`
-
-```bash
-curl http://127.0.0.1:9099/health
-```
-
-```json
-{ "status": "ok", "service": "claude-max-proxy", "version": "1.0.0" }
-```
-
----
-
-### `GET /v1/models`
-
-```bash
-curl http://127.0.0.1:9099/v1/models
-```
-
-```json
-{
-  "object": "list",
-  "data": [
-    { "id": "claude-opus-4-6",   "object": "model", "owned_by": "anthropic" },
-    { "id": "claude-sonnet-4-6", "object": "model", "owned_by": "anthropic" },
-    { "id": "claude-haiku-4-5",  "object": "model", "owned_by": "anthropic" },
-    { "id": "claude-opus",       "object": "model", "owned_by": "anthropic" },
-    { "id": "claude-sonnet",     "object": "model", "owned_by": "anthropic" }
-  ]
-}
-```
-
----
-
-### `POST /v1/chat/completions`
-
-Compatible with the OpenAI Chat Completions API. Supports both **streaming** (`"stream": true`) and non-streaming responses.
-
-#### Non-streaming example / 非流式示例
+#### curl (non-streaming)
 
 ```bash
 curl http://127.0.0.1:9099/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer dummy" \
   -d '{
     "model": "claude-sonnet-4-6",
-    "messages": [
-      {"role": "user", "content": "Hello, who are you?"}
-    ]
+    "messages": [{"role": "user", "content": "Hello! Who are you?"}]
   }'
 ```
 
-#### Streaming example / 流式示例
+#### curl (streaming)
 
 ```bash
 curl http://127.0.0.1:9099/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer dummy" \
   -d '{
     "model": "claude-sonnet-4-6",
-    "stream": true,
-    "messages": [
-      {"role": "system", "content": "You are a helpful assistant."},
-      {"role": "user",   "content": "Write a haiku about the sea."}
-    ]
+    "messages": [{"role": "user", "content": "Write a haiku about coding."}],
+    "stream": true
   }'
 ```
 
-#### Python openai SDK example / Python 示例
+#### Python (OpenAI SDK)
 
 ```python
 from openai import OpenAI
 
 client = OpenAI(
     base_url="http://127.0.0.1:9099/v1",
-    api_key="dummy",
+    api_key="not-needed",  # any non-empty string
 )
 
 response = client.chat.completions.create(
     model="claude-sonnet-4-6",
-    messages=[
-        {"role": "system", "content": "You are a helpful assistant."},
-        {"role": "user",   "content": "Explain quantum entanglement simply."},
-    ],
-    stream=True,
+    messages=[{"role": "user", "content": "Explain recursion simply."}],
 )
-
-for chunk in response:
-    delta = chunk.choices[0].delta.content
-    if delta:
-        print(delta, end="", flush=True)
+print(response.choices[0].message.content)
 ```
 
----
+#### OpenAI SDK (Node.js / TypeScript)
 
-## FAQ
+```typescript
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "http://127.0.0.1:9099/v1",
+  apiKey: "not-needed",
+});
+
+const response = await client.chat.completions.create({
+  model: "claude-sonnet-4-6",
+  messages: [{ role: "user", content: "Hello!" }],
+});
+console.log(response.choices[0].message.content);
+```
+
+#### Configure in OpenClaw / Continue.dev / any OpenAI-compatible tool
+
+Set:
+- **API Base URL**: `http://127.0.0.1:9099/v1`
+- **API Key**: `any-value` (the field is required by most clients but ignored by this proxy)
+- **Model**: `claude-sonnet-4-6` (or any model from the list above)
+
+### FAQ
 
 **Q: Do I need an Anthropic API key?**
-A: No. The proxy uses your logged-in Claude MAX subscription via the `claude` CLI.
+No. This proxy uses the `claude` CLI with your existing Claude MAX subscription login session.
 
-**Q: 需要 Anthropic API Key 吗？**
-A: 不需要。代理通过已登录的 Claude MAX 账号（`claude` CLI）完成推理，零额外费用。
+**Q: Does it support streaming?**
+Yes. Pass `"stream": true` in your request body.
 
----
+**Q: Does it support system prompts?**
+Yes. Include a `{"role": "system", "content": "..."}` message in the `messages` array.
 
-**Q: Which models are supported?**
-A: Any model supported by your `claude` CLI installation. Aliases `claude-opus` and `claude-sonnet` are provided for convenience.
+**Q: Can I run it on a server / expose it to the internet?**
+The proxy binds to `127.0.0.1` (localhost only) by design. Do **not** expose it publicly — it has no authentication layer and uses your personal Claude account.
 
-**Q: 支持哪些模型？**
-A: 取决于你安装的 `claude` CLI 版本所支持的模型列表。
+**Q: Claude CLI is at a different path.**
+Edit the `CLAUDE_BIN` constant in `server.js` to point to your actual `claude` binary path.
 
----
+### Limitations
 
-**Q: Can I expose this to the network?**
-A: The server binds to `127.0.0.1` only. Do not expose it to the public internet — it has no authentication.
+- **No authentication** — local use only
+- **No tool/function calling** — plain text completions only
+- **No image/vision support** — text-only
+- **Rate limits** apply based on your Claude MAX subscription
+- Concurrent requests spawn separate `claude` processes; heavy parallel use may hit rate limits
 
-**Q: 可以对外暴露吗？**
-A: 服务默认只绑定本地回环地址（127.0.0.1），请勿暴露到公网，因为没有身份验证机制。
+### License
 
----
-
-**Q: Streaming isn't working in my client.**
-A: Make sure your client sets `Accept: text/event-stream` or passes `"stream": true`. The proxy uses Server-Sent Events (SSE).
-
----
-
-## Limitations / 限制与注意事项
-
-- **Rate limits**: Subject to Claude MAX plan limits — the same as using claude.ai interactively.
-- **Tool use / function calling**: Not supported. The proxy runs in pure conversation mode (`--allowedTools ""`).
-- **Images / multimodal**: Text only in the current version.
-- **Session persistence**: Each request is stateless (`--no-session-persistence`).
-- **Local only**: No authentication — bind to `127.0.0.1` and never expose to untrusted networks.
+MIT © 2026 fulingwei1
 
 ---
 
-## License
+## 中文
 
-MIT © fulingwei — see [LICENSE](LICENSE) for details.
+一个轻量级代理服务器，将 **Claude CLI** 包装为 **OpenAI 兼容的 REST API**。拥有 **Claude MAX 订阅**的用户，无需 Anthropic API Key，即可通过任何 OpenAI 兼容客户端使用 Claude 模型。
+
+### 工作原理
+
+```
+你的应用 / 工具
+（OpenAI SDK / curl / OpenClaw 等）
+        │
+        │  POST /v1/chat/completions
+        ▼
+┌─────────────────────────┐
+│   claude-max-proxy      │  ← 本项目（Node.js，端口 9099）
+│  OpenAI 兼容接口层      │
+└──────────┬──────────────┘
+           │  启动子进程
+           ▼
+    claude CLI（本地二进制）
+           │
+           │  使用你已登录的会话
+           ▼
+   Anthropic 服务器（Claude MAX）
+```
+
+代理将 OpenAI `chat/completions` 请求翻译为 `claude -p` CLI 调用，再将输出转换回 OpenAI 格式的响应 —— 支持流式（SSE）和非流式两种模式。
+
+### 前置条件
+
+| 条件 | 说明 |
+|---|---|
+| **Claude MAX 订阅** | 在 [claude.ai](https://claude.ai) 保持有效订阅 |
+| **Claude CLI 已安装并登录** | `~/.local/bin/claude` 必须存在且已登录 |
+| **Node.js ≥ 18** | `node --version` 确认版本 |
+
+安装并登录 Claude CLI：
+```bash
+npm install -g @anthropic-ai/claude-code
+claude login
+```
+
+### 安装步骤
+
+```bash
+# 1. 克隆仓库
+git clone https://github.com/fulingwei1/claude-max-proxy.git
+cd claude-max-proxy
+
+# 2. 安装依赖
+npm install
+
+# 3. 启动代理
+./start.sh
+# 或者直接运行：node server.js
+```
+
+服务监听在 `http://127.0.0.1:9099`。
+
+### 启动 / 停止
+
+```bash
+# 启动（后台运行，日志写入 proxy.log）
+./start.sh
+
+# 停止
+./stop.sh
+
+# 查看实时日志
+tail -f proxy.log
+
+# 前台运行（开发模式，代码变更自动重启）
+npm run dev
+```
+
+### API 接口文档
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| `GET` | `/health` | 健康检查 |
+| `GET` | `/v1/models` | 获取可用模型列表 |
+| `POST` | `/v1/chat/completions` | 对话补全（支持流式与非流式） |
+
+#### 可用模型
+
+| 模型 ID | 别名 |
+|---------|------|
+| `claude-opus-4-6` | `claude-opus` |
+| `claude-sonnet-4-6` | `claude-sonnet` |
+| `claude-haiku-4-5` | — |
+
+### 使用示例
+
+#### curl（非流式）
+
+```bash
+curl http://127.0.0.1:9099/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-sonnet-4-6",
+    "messages": [{"role": "user", "content": "你好，介绍一下你自己"}]
+  }'
+```
+
+#### curl（流式）
+
+```bash
+curl http://127.0.0.1:9099/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-sonnet-4-6",
+    "messages": [{"role": "user", "content": "写一首关于编程的俳句"}],
+    "stream": true
+  }'
+```
+
+#### Python（OpenAI SDK）
+
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://127.0.0.1:9099/v1",
+    api_key="not-needed",  # 随意填写，不会被校验
+)
+
+response = client.chat.completions.create(
+    model="claude-sonnet-4-6",
+    messages=[{"role": "user", "content": "用简单的语言解释递归"}],
+)
+print(response.choices[0].message.content)
+```
+
+#### 接入 OpenClaw / Continue.dev / 其他 OpenAI 兼容工具
+
+填写以下配置：
+- **API Base URL**：`http://127.0.0.1:9099/v1`
+- **API Key**：`any-value`（大多数客户端要求此字段非空，代理会忽略该值）
+- **模型**：`claude-sonnet-4-6`（或上表中任意模型）
+
+### 常见问题 FAQ
+
+**Q：需要 Anthropic API Key 吗？**
+不需要。本代理通过 `claude` CLI 使用你已登录的 Claude MAX 订阅会话，无需 API Key。
+
+**Q：支持流式输出吗？**
+支持。在请求体中传入 `"stream": true` 即可。
+
+**Q：支持 System Prompt 吗？**
+支持。在 `messages` 数组中包含 `{"role": "system", "content": "..."}` 即可。
+
+**Q：能部署到服务器或对外暴露吗？**
+不建议。代理默认只绑定 `127.0.0.1`（仅本机可访问），且没有身份认证层，对外暴露会导致他人使用你的 Claude MAX 配额。
+
+**Q：我的 claude CLI 路径不是默认路径怎么办？**
+修改 `server.js` 中的 `CLAUDE_BIN` 常量，指向你实际的 `claude` 二进制文件路径。
+
+### 限制说明
+
+- **无身份认证** —— 仅限本机使用
+- **不支持 Function Calling / 工具调用** —— 仅支持纯文本对话
+- **不支持图片 / 视觉输入** —— 仅支持文本
+- **速率限制**取决于你的 Claude MAX 订阅等级
+- 并发请求会各自启动独立的 `claude` 子进程，高并发可能触发速率限制
+
+### 许可证
+
+MIT © 2026 fulingwei1
